@@ -51,7 +51,6 @@ import fr.paris.lutece.portal.service.security.LuteceUser;
 import fr.paris.lutece.portal.service.security.SecurityService;
 import fr.paris.lutece.portal.service.template.AppTemplateService;
 import fr.paris.lutece.portal.service.template.HtmlMarkup;
-import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import fr.paris.lutece.portal.service.util.BeanUtils;
 import fr.paris.lutece.portal.util.mvc.commons.annotations.Action;
 import fr.paris.lutece.portal.util.mvc.commons.annotations.View;
@@ -80,6 +79,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 /**
  * This class manages Contact page.
@@ -145,7 +145,6 @@ public class ContactApp extends MVCApplication
     private static final String PROPERTY_LIST_NOT_EXISTS = "contact.message_contact.listNotExists";
     private static final String PROPERTY_NOT_AUTHORIZED = "contact.message_contact.notauthorized";
     private static final String PROPERTY_NO_LIST_VISIBLE = "contact.message_contact.noListVisible";
-    private static final String PROPERTY_CAPTCHA_ENABLED = "contact.captcha.enabled";
     private static final String CAPTCHA_PLUGIN = "captcha";
     private static final String EMPTY_STRING = "";
     private static final String ACTION_SEND_MESSAGE = "actionSendMessage";
@@ -156,6 +155,10 @@ public class ContactApp extends MVCApplication
     @Inject
     @Named(BeanUtils.BEAN_CAPTCHA_SERVICE)
     private Instance<ICaptchaService> _captchaService;
+
+    @Inject
+    @ConfigProperty( name = "contact.captcha.enabled", defaultValue = "true" )
+    private boolean _bCaptchaEnabledByConfig;
 
     // private fields
     private Plugin _plugin = PluginService.getPlugin( "contact" );
@@ -219,7 +222,7 @@ public class ContactApp extends MVCApplication
 
         model.put( MARK_PORTAL_URL, strPortalUrl );
 
-        boolean bIsCaptchaEnabled = PluginService.isPluginEnable( CAPTCHA_PLUGIN ) && AppPropertiesService.getPropertyBoolean( PROPERTY_CAPTCHA_ENABLED, true );
+        boolean bIsCaptchaEnabled = isCaptchaEnabled( );
         model.put( MARK_IS_ACTIVE_CAPTCHA, bIsCaptchaEnabled );
 
         if ( bIsCaptchaEnabled )
@@ -446,8 +449,7 @@ public class ContactApp extends MVCApplication
         }
 
         // test the captcha
-        boolean bIsCaptchaEnabled = PluginService.isPluginEnable( CAPTCHA_PLUGIN ) && AppPropertiesService.getPropertyBoolean( PROPERTY_CAPTCHA_ENABLED, true );
-        if ( bIsCaptchaEnabled )
+        if ( isCaptchaEnabled( ) )
         {
 
             boolean isValid = _captchaService.isResolvable( ) ? _captchaService.get( ).validate( request ) : false;
@@ -554,5 +556,15 @@ public class ContactApp extends MVCApplication
         mapParamSuccess.put( PARAMETER_SEND, "done" );
 
         return redirect( request, VIEW_CONTACT_PAGE, mapParamSuccess );
+    }
+
+    /**
+     * The captcha is shown and checked when the captcha plugin is enabled, unless the property contact.captcha.enabled is false
+     *
+     * @return true if the contact form must show and check a captcha
+     */
+    private boolean isCaptchaEnabled( )
+    {
+        return _bCaptchaEnabledByConfig && PluginService.isPluginEnable( CAPTCHA_PLUGIN );
     }
 }
