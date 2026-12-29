@@ -49,6 +49,7 @@ import fr.paris.lutece.portal.service.message.SiteMessageException;
 import fr.paris.lutece.portal.service.plugin.Plugin;
 import fr.paris.lutece.portal.service.plugin.PluginService;
 import fr.paris.lutece.portal.web.LocalVariables;
+import fr.paris.lutece.portal.web.xpages.XPage;
 import fr.paris.lutece.test.LuteceTestCase;
 import fr.paris.lutece.test.mocks.MockHttpServletRequest;
 import fr.paris.lutece.test.mocks.MockHttpServletResponse;
@@ -107,22 +108,24 @@ public class ContactAppSendMessageTest extends LuteceTestCase
     @Test
     public void testSendToAContactOutOfTheList( ) throws SiteMessageException
     {
-        String strLocation = send( String.valueOf( _list.getId( ) ), String.valueOf( _contactOutOfList.getId( ) ) );
+        String strPage = refused( String.valueOf( _contactOutOfList.getId( ) ), "jean.dupont@example.org", "object" );
 
-        assertTrue( strLocation, strLocation.contains( "send=error_recipient" ) );
+        assertTrue( strPage, strPage.contains( "jean.dupont@example.org" ) );
     }
 
     /**
-     * On an error, the input given back to the form in the URL of the redirect is encoded: a # or a & does not cut it
+     * On an error, the form is shown again with the input of the visitor, without a redirect: the input is in no URL
      */
     @Test
-    public void testErrorRedirectKeepsTheInput( ) throws SiteMessageException
+    public void testErrorShowsTheInputWithoutARedirect( ) throws SiteMessageException
     {
-        String strLocation = send( String.valueOf( _list.getId( ) ), String.valueOf( _contactInList.getId( ) ), "pas-une-adresse", "Dossier #4521 & Co" );
+        String strPage = refused( String.valueOf( _contactInList.getId( ) ), "pas-une-adresse", "Dossier #4521 & Co" );
 
-        assertTrue( strLocation, strLocation.contains( "send=error_email" ) );
-        assertFalse( strLocation, strLocation.contains( "#" ) );
-        assertTrue( strLocation, strLocation.contains( "message_object=Dossier+%234521+%26+Co" ) );
+        assertTrue( strPage, strPage.contains( "pas-une-adresse" ) );
+        assertTrue( strPage, strPage.contains( "Dossier #4521 &amp; Co" ) );
+        assertTrue( strPage, strPage.contains( "value=\"Dupont\"" ) );
+        assertTrue( strPage, strPage.contains( "value=\"actionSendMessage\"" ) );
+        assertTrue( "the error is shown", strPage.contains( "alert" ) );
     }
 
     /**
@@ -131,9 +134,9 @@ public class ContactAppSendMessageTest extends LuteceTestCase
     @Test
     public void testSendToADeletedContact( ) throws SiteMessageException
     {
-        String strLocation = send( String.valueOf( _list.getId( ) ), "999999" );
+        String strPage = refused( "999999", "jean.dupont@example.org", "object" );
 
-        assertTrue( strLocation, strLocation.contains( "send=error_recipient" ) );
+        assertTrue( strPage, strPage.contains( "jean.dupont@example.org" ) );
     }
 
     /**
@@ -159,6 +162,21 @@ public class ContactAppSendMessageTest extends LuteceTestCase
         CDI.current( ).select( ContactApp.class ).get( ).getForm( request );
     }
 
+    /**
+     * Sends a message that is refused
+     *
+     * @return the page shown
+     */
+    private String refused( String strIdContact, String strEmail, String strObject ) throws SiteMessageException
+    {
+        RedirectResponse response = new RedirectResponse( );
+        XPage page = process( response, String.valueOf( _list.getId( ) ), strIdContact, strEmail, strObject );
+
+        assertTrue( "no redirect after an error", response._strLocation == null );
+        assertNotNull( page );
+        return page.getContent( );
+    }
+
     private String send( String strIdContactList, String strIdContact ) throws SiteMessageException
     {
         return send( strIdContactList, strIdContact, "jean.dupont@example.org", "object" );
@@ -166,8 +184,16 @@ public class ContactAppSendMessageTest extends LuteceTestCase
 
     private String send( String strIdContactList, String strIdContact, String strEmail, String strObject ) throws SiteMessageException
     {
-        MockHttpServletRequest request = new MockHttpServletRequest( );
         RedirectResponse response = new RedirectResponse( );
+        process( response, strIdContactList, strIdContact, strEmail, strObject );
+        assertNotNull( response._strLocation );
+        return response._strLocation;
+    }
+
+    private XPage process( RedirectResponse response, String strIdContactList, String strIdContact, String strEmail, String strObject )
+            throws SiteMessageException
+    {
+        MockHttpServletRequest request = new MockHttpServletRequest( );
         LocalVariables.setLocal( null, request, response );
         if ( strIdContactList != null )
         {
@@ -180,10 +206,7 @@ public class ContactAppSendMessageTest extends LuteceTestCase
         request.addParameter( "message_object", strObject );
         request.addParameter( "message", "message" );
 
-        CDI.current( ).select( ContactApp.class ).get( ).doSendMessage( request );
-
-        assertNotNull( response._strLocation );
-        return response._strLocation;
+        return CDI.current( ).select( ContactApp.class ).get( ).doSendMessage( request );
     }
 
     private Contact createContact( String strName )

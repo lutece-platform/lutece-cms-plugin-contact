@@ -64,8 +64,6 @@ import fr.paris.lutece.util.html.HtmlTemplate;
 import fr.paris.lutece.util.string.StringUtil;
 import fr.paris.lutece.util.url.UrlItem;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -165,18 +163,6 @@ public class ContactApp extends MVCApplication
 
 
     /**
-     * Encodes a value given back to the form in the URL of a redirect
-     * 
-     * @param strValue
-     *            the value, may be null
-     * @return the value encoded for a query string, or null
-     */
-    private static String encodeParameter( String strValue )
-    {
-        return ( strValue == null ) ? null : URLEncoder.encode( strValue, StandardCharsets.UTF_8 );
-    }
-
-    /**
      * Checks if the page is visible for the current user
      * 
      * @param request
@@ -217,6 +203,23 @@ public class ContactApp extends MVCApplication
     @View( VIEW_CONTACT_PAGE )
     public XPage getForm( HttpServletRequest request ) throws SiteMessageException
     {
+        return buildForm( request, request.getParameter( PARAMETER_SEND ) );
+    }
+
+    /**
+     * Builds the form with the input of the visitor, read from the request. After an input error, the action shows it without a redirect: the
+     * input (name, addresses, message) stays in the body of the request and is never written in a URL, which the access logs keep.
+     * 
+     * @param request
+     *            the page request
+     * @param strSendMessage
+     *            the result of the sending: "done", an error code, or null for a first display
+     * @return the form
+     * @throws SiteMessageException
+     *             the message shown instead of the form
+     */
+    private XPage buildForm( HttpServletRequest request, String strSendMessage ) throws SiteMessageException
+    {
         String strPortalUrl = request.getRequestURI( );
         Map<String, Object> model = new HashMap<String, Object>( );
 
@@ -231,7 +234,6 @@ public class ContactApp extends MVCApplication
         }
 
         String strIdContactList = request.getParameter( PARAMETER_ID_CONTACT_LIST );
-        String strSendMessage = request.getParameter( PARAMETER_SEND );
         String strVisitorLastName = ( request.getParameter( PARAMETER_VISITOR_LASTNAME ) != null ) ? request.getParameter( PARAMETER_VISITOR_LASTNAME ) : "";
         String strVisitorFirstName = ( request.getParameter( PARAMETER_VISITOR_FIRSTNAME ) != null ) ? request.getParameter( PARAMETER_VISITOR_FIRSTNAME ) : "";
         String strVisitorEmail = ( request.getParameter( PARAMETER_VISITOR_EMAIL ) != null ) ? request.getParameter( PARAMETER_VISITOR_EMAIL ) : "";
@@ -433,21 +435,6 @@ public class ContactApp extends MVCApplication
         int nIdContactList = NumberUtils.toInt( strIdContactList, -1 );
         boolean bTosAccepted = request.getParameter( PARAMETER_TOS_ACCEPTED ) != null;
 
-        Map<String, String> mapParamError = new HashMap<String, String>( );
-        // the input of the visitor is given back to the form in the URL of the redirect: the values are encoded
-        mapParamError.put( PARAMETER_ID_CONTACT_LIST, encodeParameter( strIdContactList ) );
-        mapParamError.put( PARAMETER_VISITOR_LASTNAME, encodeParameter( strVisitorLastName ) );
-        mapParamError.put( PARAMETER_VISITOR_FIRSTNAME, encodeParameter( strVisitorFirstName ) );
-        mapParamError.put( PARAMETER_VISITOR_ADDRESS, encodeParameter( strVisitorAddress ) );
-        mapParamError.put( PARAMETER_VISITOR_EMAIL, encodeParameter( strVisitorEmail ) );
-        mapParamError.put( PARAMETER_CONTACT, encodeParameter( strContact ) );
-        mapParamError.put( PARAMETER_MESSAGE_OBJECT, encodeParameter( strObject ) );
-        mapParamError.put( PARAMETER_MESSAGE, encodeParameter( strMessage ) );
-        if ( bTosAccepted )
-        {
-            mapParamError.put( PARAMETER_TOS_ACCEPTED, "1" );
-        }
-
         // test the captcha
         if ( isCaptchaEnabled( ) )
         {
@@ -455,18 +442,14 @@ public class ContactApp extends MVCApplication
             boolean isValid = _captchaService.isResolvable( ) ? _captchaService.get( ).validate( request ) : false;
             if ( !isValid )
             {
-                mapParamError.put( PARAMETER_SEND, "error_captcha" );
-
-                return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+                return buildForm( request, "error_captcha" );
             }
         }
 
         // test the selection of the contact
         if ( nContact == 0 )
         {
-            mapParamError.put( PARAMETER_SEND, "error_recipient" );
-
-            return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+            return buildForm( request, "error_recipient" );
         }
 
         // the list of the form must be visible to the visitor, and the recipient must belong to it
@@ -481,18 +464,14 @@ public class ContactApp extends MVCApplication
         }
         if ( !ContactListHome.isAssigned( nContact, nIdContactList, _plugin ) )
         {
-            mapParamError.put( PARAMETER_SEND, "error_recipient" );
-
-            return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+            return buildForm( request, "error_recipient" );
         }
 
         Contact contact = ContactHome.findByPrimaryKey( nContact, _plugin );
         if ( contact == null )
         {
             // the contact was deleted after the form was displayed
-            mapParamError.put( PARAMETER_SEND, "error_recipient" );
-
-            return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+            return buildForm( request, "error_recipient" );
         }
         String strEmailContact = contact.getEmail( );
         String strContactName = contact.getName( );
@@ -507,18 +486,14 @@ public class ContactApp extends MVCApplication
         if ( strVisitorLastName.equals( "" ) || strVisitorFirstName.equals( "" ) || strVisitorEmail.equals( "" ) || strContact.equals( "" )
                 || strObject.equals( "" ) || strMessage.equals( "" ) )
         {
-            mapParamError.put( PARAMETER_SEND, "error_field" );
-
-            return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+            return buildForm( request, "error_field" );
         }
 
         // test the email of the visitor
         // Checking of the presence of the email address and of its format (@ caracter in the address).
         if ( StringUtil.checkEmail( strVisitorEmail ) != true )
         {
-            mapParamError.put( PARAMETER_SEND, "error_email" );
-
-            return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+            return buildForm( request, "error_email" );
         }
 
         ContactList contactlist = ContactListHome.findByPrimaryKey( nIdContactList, _plugin );
@@ -529,9 +504,7 @@ public class ContactApp extends MVCApplication
         {
             if ( !bTosAccepted )
             {
-                mapParamError.put( PARAMETER_SEND, "error_tos" );
-
-                return redirect( request, VIEW_CONTACT_PAGE, mapParamError );
+                return buildForm( request, "error_tos" );
             }
         }
 
